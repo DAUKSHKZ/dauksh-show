@@ -1,0 +1,120 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DAUKSH SHOW — Участник</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>DAUKSH <span>SHOW</span></h1>
+    <p>ТВОЯ ГОНКА НАЧИНАЕТСЯ ЗДЕСЬ</p>
+  </header>
+
+  <main class="hero">
+    <h2>ВХОД В ГОНКУ</h2>
+
+    <input id="code" placeholder="Код комнаты" maxlength="4">
+    <input id="name" placeholder="Твоё имя" maxlength="18">
+
+    <button id="join">ПРИСОЕДИНИТЬСЯ</button>
+
+    <p id="status">Введи код комнаты</p>
+
+    <button id="mic" hidden>ВКЛЮЧИТЬ МИКРОФОН</button>
+    <h2 id="level">0%</h2>
+    <p id="race">Ожидание старта...</p>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    let joined = false;
+    let audioContext;
+    let analyser;
+    let stream;
+
+    const status = document.getElementById("status");
+    const mic = document.getElementById("mic");
+
+    document.getElementById("join").onclick = () => {
+      socket.emit("joinRoom", {
+        code: document.getElementById("code").value,
+        name: document.getElementById("name").value
+      }, result => {
+        if (!result.ok) {
+          status.textContent = result.error;
+          return;
+        }
+
+        joined = true;
+        status.textContent = "Ты в гонке! 🏎️";
+        mic.hidden = false;
+      });
+    };
+
+    mic.onclick = async () => {
+      if (!joined) return;
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true
+        });
+
+        audioContext = new AudioContext();
+        const source = audioContext.createMediaStreamSource(stream);
+
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+
+        const data = new Uint8Array(analyser.fftSize);
+
+        mic.disabled = true;
+        mic.textContent = "МИКРОФОН ВКЛЮЧЁН";
+
+        function measure() {
+          if (!analyser) return;
+
+          analyser.getByteTimeDomainData(data);
+
+          let sum = 0;
+
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+
+          const rms = Math.sqrt(sum / data.length);
+          const level = Math.min(100, Math.max(0, rms * 450));
+
+          document.getElementById("level").textContent =
+            Math.round(level) + "%";
+
+          socket.emit("voiceLevel", level);
+
+          requestAnimationFrame(measure);
+        }
+
+        measure();
+
+      } catch (error) {
+        status.textContent = "Разреши доступ к микрофону";
+      }
+    };
+
+    socket.on("raceStarted", () => {
+      document.getElementById("race").textContent = "🏁 ГОНКА НАЧАЛАСЬ!";
+    });
+
+    socket.on("roomClosed", () => {
+      status.textContent = "Комната закрыта";
+      analyser = null;
+      if (stream) stream.getTracks().forEach(t => t.stop());
+    });
+  </script>
+</body>
+</html>
