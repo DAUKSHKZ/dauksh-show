@@ -1,45 +1,149 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DAUKSH SHOW</title>
-  <link rel="stylesheet" href="/style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAUKSH SHOW — DJ Panel</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.dashboard {max-width:1100px;margin:25px auto;padding:20px}
+.panel {background:#ffffff0c;border:1px solid #ffffff25;border-radius:18px;padding:22px;margin-bottom:20px}
+.stats {display:flex;justify-content:space-around;gap:12px;flex-wrap:wrap}
+.stat {background:#ffffff12;padding:18px;border-radius:14px;min-width:130px}
+.stat strong {display:block;font-size:30px;color:#ffb000}
+#players {display:grid;gap:12px;margin-top:20px}
+.racer {background:#ffffff12;padding:14px;border-radius:12px;text-align:left}
+.track {height:12px;background:#333;border-radius:20px;margin-top:10px;overflow:hidden}
+.progress {height:100%;width:0;background:linear-gradient(90deg,#ffb000,#ff4d00);transition:width .2s}
+.actions {display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+button:disabled {opacity:.4;cursor:not-allowed}
+#room {font-size:38px;color:#ffb000;font-weight:900;margin:15px}
+#qrcode {background:white;padding:12px;width:max-content;margin:15px auto;border-radius:10px}
+#qrcode img {display:block}
+</style>
 </head>
 <body>
-  <header>
-    <h1>DAUKSH <span>SHOW</span></h1>
-    <p>THE LOUDER YOU SHOUT — THE FASTER YOU RACE!</p>
-  </header>
+<header>
+<h1>DAUKSH <span>SHOW</span></h1>
+<p>THE LOUDER YOU SHOUT — THE FASTER YOU RACE!</p>
+</header>
 
-  <main>
-    <section class="hero">
-      <div class="tag">LIVE PARTY GAME</div>
-      <h2>ГРОМКАЯ ГОНКА</h2>
-      <p>Кричи громче — твоя машина быстрее!</p>
+<main class="dashboard">
 
-      <button id="create">СОЗДАТЬ ГОНКУ</button>
-      <div id="room"></div>
-      <div id="players"></div>
-    </section>
-  </main>
+<section class="panel">
+<h2>🎧 DJ CONTROL PANEL</h2>
+<div class="actions">
+<button id="create">СОЗДАТЬ ГОНКУ</button>
+<button id="start" disabled>🏁 START</button>
+</div>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script>
-    const socket = io();
+<div id="room">----</div>
+<div id="qrcode"></div>
+<p id="status">Создай комнату для начала</p>
+</section>
 
-    document.getElementById("create").onclick = () => {
-      socket.emit("createRoom", result => {
-        if (!result.ok) return;
-        document.getElementById("room").innerHTML =
-          "КОД ГОНОК: " + result.code;
-      });
-    };
+<section class="panel">
+<div class="stats">
+<div class="stat">Участники<strong id="count">0 / 150</strong></div>
+<div class="stat">Статус<strong id="state">ОЖИДАНИЕ</strong></div>
+<div class="stat">Финиш<strong id="finished">0</strong></div>
+</div>
+</section>
 
-    socket.on("roomUpdate", room => {
-      document.getElementById("players").textContent =
-        "Участников: " + room.players.length + " / 150";
+<section class="panel">
+<h2>🏎️ ГОНОЧНАЯ ТРАССА</h2>
+<div id="players">
+<p>Пока нет участников</p>
+</div>
+</section>
+
+</main>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+const socket = io();
+let roomCreated = false;
+let raceStarted = false;
+
+const $ = id => document.getElementById(id);
+
+$("create").onclick = () => {
+  socket.emit("createRoom", result => {
+    if (!result.ok) return;
+
+    roomCreated = true;
+    $("room").textContent = result.code;
+    $("status").textContent = "Комната создана! Сканируйте QR-код.";
+
+    $("qrcode").innerHTML = "";
+    new QRCode($("qrcode"), {
+      text: location.origin + "/join.html?code=" + result.code,
+      width: 180,
+      height: 180
     });
-  </script>
+
+    $("create").disabled = true;
+    $("start").disabled = false;
+  });
+};
+
+$("start").onclick = () => {
+  if (!roomCreated || raceStarted) return;
+
+  socket.emit("startRace", result => {
+    if (!result.ok) return;
+
+    raceStarted = true;
+    $("state").textContent = "ГОНКА";
+    $("status").textContent = "🏁 ГОНКА НАЧАЛАСЬ!";
+    $("start").disabled = true;
+  });
+};
+
+socket.on("roomUpdate", room => {
+  const players = room.players || [];
+
+  $("count").textContent = players.length + " / 150";
+  $("finished").textContent =
+    players.filter(p => p.finished).length;
+
+  $("state").textContent =
+    room.state === "racing" ? "ГОНКА" : "ОЖИДАНИЕ";
+
+  if (!players.length) {
+    $("players").innerHTML = "<p>Ожидаем участников...</p>";
+    return;
+  }
+
+  $("players").innerHTML = players.map((p, i) => `
+    <div class="racer">
+      <b>${i + 1}. ${escapeHTML(p.name)}</b>
+      ${p.finished ? " 🏆 ФИНИШ" : ""}
+      <div class="track">
+        <div class="progress" style="width:${Math.max(0,Math.min(100,p.progress))}%"></div>
+      </div>
+      <small>Громкость: ${Math.round(p.level || 0)}% · Прогресс: ${Math.round(p.progress || 0)}%</small>
+    </div>
+  `).join("");
+});
+
+socket.on("raceStarted", () => {
+  raceStarted = true;
+});
+
+socket.on("roomClosed", () => {
+  $("status").textContent = "Комната закрыта";
+  $("state").textContent = "ЗАКРЫТА";
+});
+
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;",
+    '"':"&quot;", "'":"&#39;"
+  })[c]);
+}
+</script>
 </body>
 </html>
