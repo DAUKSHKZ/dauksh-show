@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DAUKSH SHOW</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>DAUKSH <span>SHOW</span></h1>
+    <p>THE LOUDER YOU SHOUT — THE FASTER YOU RACE!</p>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="tag">LIVE PARTY GAME</div>
+      <h2>ГРОМКАЯ ГОНКА</h2>
+      <p>Кричи громче — твоя машина быстрее!</p>
+
+      <button id="create">СОЗДАТЬ ГОНКУ</button>
+      <div id="room"></div>
+      <div id="players"></div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    document.getElementById("create").onclick = () => {
+      socket.emit("createRoom", result => {
+        if (!result.ok) return;
+        document.getElementById("room").innerHTML =
+          "КОД ГОНОК: " + result.code;
+      });
+    };
+
+    socket.on("roomUpdate", room => {
+      document.getElementById("players").textContent =
+        "Участников: " + room.players.length + " / 150";
+    });
+  </script>
+</body>
+</html>
